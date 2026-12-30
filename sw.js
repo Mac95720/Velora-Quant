@@ -1,4 +1,4 @@
-const CACHE_NAME = 'velora-quant-v2.0.1';
+const CACHE_NAME = 'velora-quant-v2.0.2';
 const ASSETS = [
   './',
   './index.html',
@@ -10,6 +10,12 @@ const ASSETS = [
   './consensus.js',
   './app.js'
 ];
+
+self.addEventListener('message', (e) => {
+  if (e.data && e.data.type === 'SKIP_WAITING') {
+    self.skipWaiting();
+  }
+});
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE_NAME).then((c) => c.addAll(ASSETS)));
@@ -29,12 +35,14 @@ self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
   if (url.origin !== location.origin) return;
   e.respondWith(
-    fetch(e.request)
+    fetch(e.request, { cache: 'no-store' })
       .then((res) => {
-        const copy = res.clone();
-        caches.open(CACHE_NAME).then((c) => c.put(e.request, copy));
+        if (res && res.ok) {
+          const copy = res.clone();
+          caches.open(CACHE_NAME).then((c) => c.put(e.request, copy));
+        }
         return res;
       })
-      .catch(() => caches.match(e.request) || caches.match('./index.html'))
+      .catch(() => caches.match(e.request, { ignoreSearch: true }) || caches.match('./index.html'))
   );
 });

@@ -9,7 +9,7 @@ const KEY_SNAP = 'vq_last_snap_v1';
 const KEY_ALERTS = 'vq_alerts_v1';
 const KEY_REQ_LOG = 'vq_td_req_log_v1';
 const KEY_COOLDOWN = 'vq_td_cooldown_v1';
-const APP_VERSION = 'v2.0.1';
+const APP_VERSION = 'v2.0.2';
 
 const MAX_PER_MIN = 8;
 const MAX_PER_DAY = 800;
@@ -663,18 +663,43 @@ function initPwa() {
     document.getElementById('uninstallTip').hidden = !document.getElementById('uninstallTip').hidden;
   });
   document.getElementById('btnCheckUpdate').addEventListener('click', async () => {
-    if ('serviceWorker' in navigator) {
-      const reg = await navigator.serviceWorker.getRegistration();
-      if (reg) await reg.update();
+    const status = document.getElementById('versionStatusText');
+    status.textContent = 'Buscando actualización...';
+    try {
+      if ('serviceWorker' in navigator) {
+        const regs = await navigator.serviceWorker.getRegistrations();
+        for (const r of regs) {
+          await r.update();
+          if (r.waiting) r.waiting.postMessage({ type: 'SKIP_WAITING' });
+        }
+      }
+      if ('caches' in window) {
+        const keys = await caches.keys();
+        await Promise.all(keys.map((k) => caches.delete(k)));
+      }
+      const url = new URL(window.location.href);
+      url.searchParams.set('v', APP_VERSION);
+      url.searchParams.set('t', String(Date.now()));
+      window.location.replace(url.toString());
+    } catch {
+      status.textContent = `Versión instalada: ${APP_VERSION}`;
     }
-    document.getElementById('versionStatusText').textContent = `Al día (${APP_VERSION})`;
   });
   document.getElementById('btnPurgeCache').addEventListener('click', async () => {
-    if ('caches' in window) {
-      const keys = await caches.keys();
-      await Promise.all(keys.map((k) => caches.delete(k)));
-    }
-    window.location.reload();
+    try {
+      if ('caches' in window) {
+        const keys = await caches.keys();
+        await Promise.all(keys.map((k) => caches.delete(k)));
+      }
+      if ('serviceWorker' in navigator) {
+        const regs = await navigator.serviceWorker.getRegistrations();
+        await Promise.all(regs.map((r) => r.unregister()));
+      }
+    } catch {}
+    const url = new URL(window.location.href);
+    url.searchParams.set('v', APP_VERSION);
+    url.searchParams.set('t', String(Date.now()));
+    window.location.replace(url.toString());
   });
 }
 
@@ -690,17 +715,32 @@ window.addEventListener('DOMContentLoaded', () => {
   initPwa();
 
   const savedKey = loadKey();
-  if (savedKey) document.getElementById('apiKeyInput').value = savedKey;
+  if (savedKey) {
+    document.getElementById('apiKeyInput').value = savedKey;
+    setConnStatus(true, 'Conectado (sesión guardada)');
+    renderBanner('connBanner', '✅ API Key restaurada tras recarga. Listo para analizar.', 'ok');
+  }
   const snap = loadLastSnap();
   if (snap && Array.isArray(snap.candles) && snap.candles.length >= 4) {
     latestCandles = snap.candles;
-    document.getElementById('heroPair').textContent = snap.pair || 'EUR/USD';
-    document.getElementById('heroTf').textContent = snap.tf || '5min';
-    document.getElementById('heroPrice').textContent = snap.price || '-.-----';
+    const sp = snap.pair || 'EUR/USD';
+    const stf = snap.tf || '5min';
+    const spr = snap.price || '-.-----';
+    document.getElementById('heroPair').textContent = sp;
+    document.getElementById('heroTf').textContent = stf;
+    document.getElementById('heroPrice').textContent = spr;
     document.getElementById('heroAction').textContent = snap.signal || 'ESPERAR';
     document.getElementById('heroDetail').textContent = snap.summary || 'Sesión restaurada.';
+    const hero = document.getElementById('signalHero');
+    if (hero) {
+      hero.className = 'signal-hero ' + (snap.signal === 'COMPRA' ? 'state-buy' : (snap.signal === 'VENTA' ? 'state-sell' : 'state-wait'));
+    }
     renderHeroContext(snap.candles, snap.signal || 'ESPERAR');
-    drawCandlesChart(snap.candles, snap.pair || 'EUR/USD', snap.tf || '5min');
+    drawCandlesChart(snap.candles, sp, stf);
+    if (savedKey) {
+      setConnStatus(true, `Conectado (caché) • ${sp} ${spr}`);
+      renderBanner('connBanner', `✅ Sesión y lectura restauradas (${snap.time || 'último cierre'}).`, 'ok');
+    }
   }
 
   const alerts = loadAlerts();
