@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="theme-color" content="#0b0816">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <title>Velora Quant</title>
+    <link rel="manifest" href="manifest.json">
+    <link rel="icon" type="image/svg+xml" href="icon.svg">
+    <link rel="apple-touch-icon" href="icon.svg">
+    <link rel="stylesheet" href="styles.css?v=2.0.0">
+</head>
+<body>
+<div class="app-shell">
+    <header class="topbar">
+        <div class="brand">
+            <div class="pulse-ring" id="statusRing"><span class="pulse-dot" id="statusDot"></span></div>
+            <div>
+                <div class="brand-title">Velora Quant <span class="badge-v">v2.0.0</span></div>
+                <div class="brand-sub" id="connStatusText">Sin conectar a Twelve Data</div>
+            </div>
+        </div>
+        <div class="top-timers">
+            <div class="quota-pill" id="quotaPill">0/8 min • 0/800 día</div>
+            <div class="radar-pill" id="radarCountdown">Radar 60s: 01:00</div>
+            <div class="timer-pill" id="candleTimer">--:--</div>
+        </div>
+    </header>
+
+    <main class="signal-hero state-wait" id="signalHero">
+        <div class="hero-meta">
+            <span id="heroPair">EUR/USD</span><span>•</span>
+            <span id="heroTf">5min</span><span>•</span>
+            <span id="heroPrice">-.-----</span>
+        </div>
+        <div class="hero-action" id="heroAction">ESPERAR</div>
+        <div class="hero-detail" id="heroDetail">Conecta tu API Key de Twelve Data y toca "Analizar al cierre"</div>
+        <div class="meter-wrap">
+            <div class="meter-head"><span>Score multiestrategia</span><span id="heroScore">0</span></div>
+            <div class="meter-track"><div class="meter-fill" id="heroBar" style="width: 0%;"></div></div>
+        </div>
+
+        <div class="radar-bar-wrap">
+            <div class="radar-bar-head">
+                <span>📡 Radar de Oportunidades (rotación 60s, sin cambiar de activo)</span>
+                <strong id="radarTopPick">Mejor: --</strong>
+            </div>
+            <div class="radar-track"><div class="radar-fill" id="radarBar"></div></div>
+        </div>
+
+        <div class="scanner-canvas-wrap">
+            <canvas id="scannerCanvas" width="640" height="76"></canvas>
+        </div>
+        <div class="hero-context" id="heroContext">
+            <div class="hero-context-top">
+                <span class="ctx-badge wait" id="ctxTrendBadge">Futura vela: --</span>
+                <span class="ctx-meta" id="ctxCandleRatio">Velas: 0/0</span>
+                <span class="ctx-meta" id="ctxVolatility">Vol: --</span>
+                <span class="ctx-meta" id="ctxStreak">Racha: --</span>
+            </div>
+            <div class="hero-tape" id="heroTape" aria-label="Secuencia histórica de velas"></div>
+            <div class="hero-forecast" id="heroForecast">Lectura futura esperada: conecta Twelve Data para evaluar tendencia, estructura y cierre probable.</div>
+        </div>
+    </main>
+
+    <section class="panel controls-panel">
+        <div class="select-grid">
+            <div class="field">
+                <label for="categorySelect">Categoría</label>
+                <select id="categorySelect">
+                    <option value="forex" selected>Forex</option>
+                    <option value="indices">Índices</option>
+                    <option value="commodities">Materias primas</option>
+                    <option value="stocks">Acciones / Búsqueda</option>
+                </select>
+            </div>
+            <div class="field">
+                <label for="pairSelect">Activo</label>
+                <select id="pairSelect">
+                    <option value="EUR/USD">EUR/USD</option>
+                    <option value="GBP/USD">GBP/USD</option>
+                    <option value="USD/JPY">USD/JPY</option>
+                    <option value="AUD/USD">AUD/USD</option>
+                    <option value="USD/CAD">USD/CAD</option>
+                    <option value="USD/CHF">USD/CHF</option>
+                    <option value="NZD/USD">NZD/USD</option>
+                    <option value="EUR/GBP">EUR/GBP</option>
+                    <option value="EUR/JPY">EUR/JPY</option>
+                    <option value="GBP/JPY">GBP/JPY</option>
+                    <option value="USD/CLP">USD/CLP</option>
+                    <option value="USD/MXN">USD/MXN</option>
+                    <option value="XAU/USD">XAU/USD (Oro)</option>
+                </select>
+            </div>
+        </div>
+
+        <div class="select-grid">
+            <div class="field">
+                <label for="symbolSearch">Buscar símbolo (opcional)</label>
+                <input type="text" id="symbolSearch" placeholder="Ej: AAPL, NVDA, SPX, EUR/USD">
+            </div>
+            <div class="field">
+                <label for="tfSelect">Temporalidad</label>
+                <select id="tfSelect">
+                    <option value="1min">1 min</option>
+                    <option value="2min">2 min</option>
+                    <option value="5min" selected>5 min</option>
+                    <option value="15min">15 min</option>
+                    <option value="30min">30 min</option>
+                    <option value="1h">1 hora</option>
+                    <option value="4h">4 horas</option>
+                    <option value="1day">Diario</option>
+                </select>
+            </div>
+        </div>
+
+        <div class="analyze-action-row">
+            <button type="button" id="btnAnalyze" class="btn-primary">
+                <span id="btnAnalyzeText">Analizar al cierre</span>
+            </button>
+            <button type="button" id="btnLockAnalyze" class="btn-ghost" title="Bloquear/desbloquear análisis">🔓</button>
+            <button type="button" id="btnAuto" class="btn-ghost">Auto: OFF</button>
+            <button type="button" id="btnRadarToggle" class="btn-ghost on">Radar 60s: ON</button>
+        </div>
+    </section>
+
+    <section class="panel" aria-label="Radar de oportunidades">
+        <div class="panel-head">
+            <span>📡 Radar de Oportunidades (actualización cada 60s)</span>
+            <button type="button" id="btnRadarNow" class="btn-mini-reset">↻ Rotar 1 par</button>
+        </div>
+        <div class="hist-list" id="radarList"><div class="brand-sub">En espera de cuota o API Key para rotar candidatos.</div></div>
+    </section>
+
+    <section class="panel metrics-grid" aria-label="Estadísticas de señales">
+        <div class="metric-box"><span class="m-lbl">Acierto</span><span class="m-val ok" id="statWins">0</span></div>
+        <div class="metric-box"><span class="m-lbl">Fallo</span><span class="m-val err" id="statLosses">0</span></div>
+        <div class="metric-box"><span class="m-lbl">Doji</span><span class="m-val doji" id="statDoji">0</span></div>
+        <div class="metric-box"><span class="m-lbl">% Acierto</span><span class="m-val" id="statWinrate">0%</span></div>
+    </section>
+
+    <section class="panel stats-panel">
+        <div class="stat-tile"><span class="st-label">RSI Consenso (7/14/21)</span><span class="st-val" id="stRsi">--</span></div>
+        <div class="stat-tile"><span class="st-label">Estructura & Patrones</span><span class="st-val" id="stPa">--</span></div>
+    </section>
+
+    <section class="panel chart-panel">
+        <div class="panel-head">
+            <span>🕯️ Velas en tiempo real</span>
+            <span id="chartMeta">Sin datos</span>
+        </div>
+        <canvas id="candlesCanvas" width="640" height="220"></canvas>
+    </section>
+
+    <section class="panel">
+        <div class="panel-head">
+            <span>🔔 Alertas y ciclo</span>
+            <div class="head-actions">
+                <button type="button" id="btnSoundToggle" class="btn-ghost on">🔊 Sonido: ON</button>
+                <button type="button" id="btnVibToggle" class="btn-ghost on">📳 Vib: ON</button>
+            </div>
+        </div>
+        <div class="conn-banner" id="paramsBanner">Motor automático multiestrategia activo (sin RSI manual ni parámetros manuales).</div>
+    </section>
+
+    <details class="api-details">
+        <summary class="api-summary">🔑 API Key de Twelve Data</summary>
+        <section class="panel api-panel" id="apiPanel">
+            <div class="api-row">
+                <input type="password" id="apiKeyInput" style="flex:1; min-width: 180px;" placeholder="Pega tu API Key de Twelve Data" autocomplete="off">
+                <button type="button" id="btnConnect" class="btn-connect">Conectar y probar</button>
+                <button type="button" id="btnClearKey" class="btn-danger-ghost">Borrar clave</button>
+            </div>
+            <div class="conn-banner" id="connBanner">Ingresa tu clave de Twelve Data y toca <strong>Conectar y probar</strong>.</div>
+        </section>
+    </details>
+
+    <section class="panel history-panel">
+        <div class="panel-head">
+            <span>Auditoría inmutable</span>
+            <span id="histCount">0 registros</span>
+            <div class="head-actions">
+                <button type="button" id="btnLockReset" class="btn-mini-reset" title="Bloquear/desbloquear limpiar">🔓</button>
+                <button type="button" id="btnResetStats" class="btn-mini-reset">Limpiar</button>
+            </div>
+        </div>
+        <div class="hist-list" id="histList"><div class="brand-sub">Sin análisis registrados.</div></div>
+    </section>
+
+    <section class="panel install-panel" id="installPanel">
+        <div class="install-head">
+            <span class="install-title">📲 Instalar en tu Android</span>
+            <span class="install-sub" id="installStatus">Úsala como app en pantalla completa</span>
+        </div>
+        <div class="install-actions">
+            <button type="button" id="btnInstallApp" class="btn-install">Instalar App</button>
+            <button type="button" id="btnUninstallApp" class="btn-uninstall">Desinstalar</button>
+        </div>
+        <div class="version-check-row">
+            <span id="versionStatusText" class="version-status-text">Versión instalada: v2.0.0</span>
+            <button type="button" id="btnCheckUpdate" class="btn-check-update">↻ Actualizar / Verificar</button>
+        </div>
+        <div class="uninstall-tip" id="uninstallTip" hidden>
+            Mantén presionado el ícono en tu pantalla de inicio → Desinstalar.
+            <div style="margin-top:8px;"><button type="button" id="btnPurgeCache" class="btn-check-update">🧹 Limpiar caché y recargar</button></div>
+        </div>
+        <div class="install-tip" id="installTip" hidden>Toca el menú ⋮ de Chrome → Instalar aplicación.</div>
+    </section>
+
+    <footer class="app-credits">
+        <strong>Velora Quant v2.0.0</strong> • Motor multiestrategia + Radar 60s + Espera al cierre de vela<br>
+        Claves locales <code>vq_*</code> (migra automáticamente desde <code>bt27_*</code>)
+    </footer>
+</div>
+<script src="core.js?v=2.0.0"></script>
+<script src="priceAction.js?v=2.0.0"></script>
+<script src="consensus.js?v=2.0.0"></script>
+<script src="app.js?v=2.0.0"></script>
+</body>
+</html>
