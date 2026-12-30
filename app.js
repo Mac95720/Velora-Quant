@@ -9,7 +9,7 @@ const KEY_SNAP = 'vq_last_snap_v1';
 const KEY_ALERTS = 'vq_alerts_v1';
 const KEY_REQ_LOG = 'vq_td_req_log_v1';
 const KEY_COOLDOWN = 'vq_td_cooldown_v1';
-const APP_VERSION = 'v2.0.0';
+const APP_VERSION = 'v2.0.1';
 
 const MAX_PER_MIN = 8;
 const MAX_PER_DAY = 800;
@@ -488,7 +488,43 @@ async function rotateRadarOne() {
   renderRadarUI();
 }
 
-async function evaluateAfterCandleClose(mySession) {
+function applyPredictionToHero(pair, tf, closedCandle, formingCandle, out, trades, mySession, noteSuffix = '') {
+  const dec = closedCandle.close < 10 ? 5 : 2;
+  const hero = document.getElementById('signalHero');
+  hero.className = 'signal-hero ' + (out.decision === 'COMPRA' ? 'state-buy' : (out.decision === 'VENTA' ? 'state-sell' : 'state-wait'));
+  document.getElementById('heroPair').textContent = pair;
+  document.getElementById('heroTf').textContent = tf;
+  document.getElementById('heroPrice').textContent = formingCandle.close.toFixed(dec);
+  document.getElementById('heroAction').textContent = out.decision;
+  document.getElementById('heroScore').textContent = `${out.score >= 0 ? '+' : ''}${out.score} / ${out.threshold}`;
+  document.getElementById('heroBar').style.width = `${out.confidence}%`;
+  document.getElementById('heroDetail').textContent = `${out.summary} • Cierre t-1: ${closedCandle.close.toFixed(dec)}${noteSuffix}`;
+  document.getElementById('stRsi').textContent = out.rsiAvg.toFixed(1);
+  document.getElementById('stPa').textContent = out.pa.summary;
+
+  renderHeroContext(latestCandles, out.decision);
+  drawCandlesChart(latestCandles, pair, tf);
+  radarCache.set(pair, { score: out.attractiveness, decision: out.decision, conf: out.confidence });
+  renderRadarUI();
+
+  if (out.decision === 'COMPRA' || out.decision === 'VENTA') {
+    const dup = trades.some((t) => t.pair === pair && t.tf === tf && t.candleTime === closedCandle.time);
+    if (!dup) {
+      trades.unshift({
+        pair, tf, signal: out.decision, conf: out.confidence,
+        refClosePrice: closedCandle.close, targetTime: formingCandle.time,
+        status: 'PENDIENTE', candleTime: closedCandle.time
+      });
+    }
+  }
+  saveLastSnap({ pair, tf, price: formingCandle.close.toFixed(dec), time: closedCandle.time, signal: out.decision, conf: out.confidence, summary: out.summary, candles: latestCandles });
+  playSignalTone(out.decision);
+  triggerVibration(out.decision);
+  setConnStatus(true, `Conectado • ${pair} ${formingCandle.close.toFixed(dec)}`);
+  renderBanner('connBanner', `✅ Evaluado tras cierre ${closedCandle.time} (Sesión #${mySession})${noteSuffix}.`, 'ok');
+}
+
+async function evaluateAfterCandleClose(mySession, { forceRefresh = false } = {}) {
   if (isAnalyzing) return;
   const key = loadKey();
   const pair = getActiveSymbol();
@@ -498,56 +534,32 @@ async function evaluateAfterCandleClose(mySession) {
   isAnalyzing = true;
   updateLocksUI();
   try {
-    const candles = await fetchCandles(pair, tf, 210, key, { ttlMs: 25000, priority: 'live' });
+    const ttlMs = forceRefresh ? 0 : 12000;
+    const candles = await fetchCandles(pair, tf, 210, key, { ttlMs, priority: 'live' });
     renderQuota();
     if (mySession !== sessionId) return;
 
     const closedCandle = candles[candles.length - 2] || candles[candles.length - 1];
     const formingCandle = candles[candles.length - 1];
-    const dec = closedCandle.close < 10 ? 5 : 2;
     latestCandles = candles;
 
     let trades = evaluatePreviousTrades(loadTrades(), pair, tf, closedCandle);
-    if (lastAnalyzedCandleTime !== closedCandle.time) {
+    const isNewCandle = lastAnalyzedCandleTime !== closedCandle.time;
+    const out = window.VeloraConsensus.runConsensus({ candles, pair, tf, auditHistory: trades });
+
+    if (isNewCandle || forceRefresh) {
       lastAnalyzedCandleTime = closedCandle.time;
-      const out = window.VeloraConsensus.runConsensus({ candles, pair, tf, auditHistory: trades });
-
-      const hero = document.getElementById('signalHero');
-      hero.className = 'signal-hero ' + (out.decision === 'COMPRA' ? 'state-buy' : (out.decision === 'VENTA' ? 'state-sell' : 'state-wait'));
-      document.getElementById('heroPair').textContent = pair;
-      document.getElementById('heroTf').textContent = tf;
+      const suffix = !isNewCandle && forceRefresh ? ' • Vela TD aún sin avanzar (re-evaluada)' : '';
+      applyPredictionToHero(pair, tf, closedCandle, formingCandle, out, trades, mySession, suffix);
+    } else {
+      const dec = closedCandle.close < 10 ? 5 : 2;
       document.getElementById('heroPrice').textContent = formingCandle.close.toFixed(dec);
-      document.getElementById('heroAction').textContent = out.decision;
-      document.getElementById('heroScore').textContent = `${out.score >= 0 ? '+' : ''}${out.score} / ${out.threshold}`;
-      document.getElementById('heroBar').style.width = `${out.confidence}%`;
-      document.getElementById('heroDetail').textContent = `${out.summary} • Cierre t-1: ${closedCandle.close.toFixed(dec)}`;
-      document.getElementById('stRsi').textContent = out.rsiAvg.toFixed(1);
-      document.getElementById('stPa').textContent = out.pa.summary;
-
-      renderHeroContext(candles, out.decision);
       drawCandlesChart(candles, pair, tf);
-      radarCache.set(pair, { score: out.attractiveness, decision: out.decision, conf: out.confidence });
-      renderRadarUI();
-
-      if (out.decision === 'COMPRA' || out.decision === 'VENTA') {
-        const dup = trades.some((t) => t.pair === pair && t.tf === tf && t.candleTime === closedCandle.time);
-        if (!dup) {
-          trades.unshift({
-            pair, tf, signal: out.decision, conf: out.confidence,
-            refClosePrice: closedCandle.close, targetTime: formingCandle.time,
-            status: 'PENDIENTE', candleTime: closedCandle.time
-          });
-        }
-      }
-      saveLastSnap({ pair, tf, price: formingCandle.close.toFixed(dec), time: closedCandle.time, signal: out.decision, conf: out.confidence, summary: out.summary, candles });
-      playSignalTone(out.decision);
-      triggerVibration(out.decision);
+      renderBanner('connBanner', `⏳ Contador en 0 • Twelve Data mantiene cierre ${closedCandle.time}; reintentando...`, '');
     }
 
     saveTrades(trades);
     renderStatsAndHistory();
-    setConnStatus(true, `Conectado • ${pair} ${formingCandle.close.toFixed(dec)}`);
-    renderBanner('connBanner', `✅ Evaluado tras cierre ${closedCandle.time} (Sesión #${mySession}).`, 'ok');
 
     if (manualWaitingClose) {
       manualWaitingClose = false;
@@ -569,22 +581,34 @@ function scheduleNextClose(mySession, isAuto) {
   const remSec = sec - (Math.floor(Date.now() / 1000) % sec);
   renderBanner('paramsBanner', `Esperando cierre de vela actual (${remSec}s) antes de analizar...`, '');
 
-  const fn = async () => {
+  const fn = async (attempt = 0) => {
     if (mySession !== sessionId) return;
-    await evaluateAfterCandleClose(mySession);
+    const prevCandle = lastAnalyzedCandleTime;
+    await evaluateAfterCandleClose(mySession, { forceRefresh: true });
+    if (mySession !== sessionId) return;
+
+    // Si Twelve Data aún no publicó la vela nueva al segundo +2, reintenta 2 veces más cada 4s
+    if (prevCandle && lastAnalyzedCandleTime === prevCandle && attempt < 2) {
+      const retryTimer = setTimeout(() => fn(attempt + 1), 4000);
+      if (isAuto) autoWaitTimer = retryTimer;
+      else manualWaitTimer = retryTimer;
+      return;
+    }
+
     if (isAuto && autoActive && mySession === sessionId) {
       scheduleNextClose(mySession, true);
     }
   };
 
+  const delayMs = Math.max(1200, (remSec + 2) * 1000);
   if (isAuto) {
     if (autoWaitTimer) clearTimeout(autoWaitTimer);
-    autoWaitTimer = setTimeout(fn, (remSec + 1) * 1000);
+    autoWaitTimer = setTimeout(() => fn(0), delayMs);
   } else {
     if (manualWaitTimer) clearTimeout(manualWaitTimer);
     manualWaitingClose = true;
     updateLocksUI();
-    manualWaitTimer = setTimeout(fn, (remSec + 1) * 1000);
+    manualWaitTimer = setTimeout(() => fn(0), delayMs);
   }
 }
 
@@ -603,8 +627,13 @@ function startClocks() {
     const tf = document.getElementById('tfSelect')?.value || '5min';
     const sec = tfSeconds(tf);
     const rem = sec - (Math.floor(Date.now() / 1000) % sec);
-    document.getElementById('candleTimer').textContent =
-      `${String(Math.floor(rem / 60)).padStart(2, '0')}:${String(rem % 60).padStart(2, '0')}`;
+    const timerEl = document.getElementById('candleTimer');
+    if (timerEl) {
+      timerEl.textContent = `${String(Math.floor(rem / 60)).padStart(2, '0')}:${String(rem % 60).padStart(2, '0')}`;
+    }
+    if ((manualWaitingClose || autoActive) && !isAnalyzing) {
+      renderBanner('paramsBanner', `${autoActive ? 'Auto' : 'Manual'}: cierre de vela en ${rem}s • al llegar a 00:00 se actualiza la predicción.`, '');
+    }
 
     if (radarEnabled) {
       radarRemSec -= 1;
